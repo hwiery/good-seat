@@ -12,6 +12,9 @@ const START_S = 1.5
 const MOVE_S = 1.2      // smoothing plus hold
 const MID_S = 0.4       // the blind is still travelling
 const BLIND_S = 2.2     // animation plus hold
+const WALK_CM_S = 100   // constant, with a dead stop: the worst case for settling
+const WALK_GRACE_S = 0.3 // the first moments of a walk, before the Lens can know it is one
+const SETTLE_MAX_S = 0.35 // verdicts must be back within this of the stop (about 0.3 s and a frame)
 
 const SEAT: Record<string, vec3> = {
   centre: new vec3(0, 0, 0), left: new vec3(-106, 0, -72), right: new vec3(106, 0, -72),
@@ -43,11 +46,14 @@ export class SelfCheck extends BaseScriptComponent {
   private passed = 0
   private total = 0
   private steps: [number, () => void][] = []
+  private probe?: (t: number) => void
+  private probeStart = 0
 
   onAwake(): void {
     if (!this.run || !global.deviceInfoSystem.isEditor()) return
     this.createEvent("OnStartEvent").bind(() => {
       this.main = this.getSceneObject().getComponent(GoodSeatMain.getTypeName()) as GoodSeatMain
+      this.createEvent("LateUpdateEvent").bind(() => { if (this.probe) this.probe(getTime() - this.probeStart) })
       this.plan()
       this.next()
     })
@@ -74,10 +80,79 @@ export class SelfCheck extends BaseScriptComponent {
     // Raising uncovers the window at once, but a verdict is held for a moment; check only the settled state.
     this.steps.push([BLIND_S, () => {}])
     check("centre up", "Lower blind")
+    this.walkSteps()
+    this.smallMoveSteps()
     this.steps.push([0, () => {
+      this.probe = undefined
       this.main.readerOverride = undefined
       print(`[SelfCheck] TOTAL ${this.passed}/${this.total} ${this.passed === this.total ? "PASS" : "FAIL"}`)
     }])
+  }
+
+  /** Centre to left at walking pace, sampled every frame: no verdict on show in transit, then the right one soon after. */
+  private walkSteps(): void {
+    const a = SEAT.centre
+    const b = SEAT.left
+    const took = b.distance(a) / WALK_CM_S
+    let frames = 0, wrong = 0, back = -1
+    let entered = -1
+    let first = ""
+    this.steps.push([took + 1, () => {
+      this.drive((t) => vec3.lerp(a, b, Math.min(1, t / took)), (t) => {
+        const r = this.main.report()
+        const moving = r.tally === "moving"
+        if (moving && entered < 0) entered = t
+        if (t > WALK_GRACE_S && t < took) {
+          frames++
+          if (!moving || r.verdicts !== "" || r.labels !== "" || r.tallyText !== "Moving") wrong++
+        }
+        if (t >= took && !moving && back < 0) {
+          back = t - took
+          first = r.tally + " " + r.verdicts
+        }
+      })
+    }])
+    this.steps.push([0, () => {
+      this.line("walk: frames sampled in transit", "true", String(frames > 10))
+      this.line("walk: frames with a verdict on show", "0", String(wrong))
+      this.line("walk: back within " + SETTLE_MAX_S + " s of stopping", "true", String(back >= 0 && back <= SETTLE_MAX_S))
+      const want = EXPECT["left up"]
+      this.line("walk: first verdicts after stopping", want[0] + " " + want[1], first)
+      print(`[SelfCheck] NOTE walk: ${frames} frames in transit, moving after ${entered.toFixed(2)} s, verdicts back ${back.toFixed(2)} s after the stop`)
+    }])
+  }
+
+  /** Sitting still with sway, then a quick lean: neither may blank the verdicts. */
+  private smallMoveSteps(): void {
+    const c = SEAT.centre
+    let frames = 0, blank = 0
+    const watch = () => {
+      frames++
+      if (this.main.report().tally === "moving") blank++
+    }
+    const result = (name: string) => this.steps.push([0, () => {
+      this.line(name + ": frames sampled", "true", String(frames > 10))
+      this.line(name + ": frames without verdicts", "0", String(blank))
+      print(`[SelfCheck] NOTE ${name}: ${frames} frames`)
+      frames = blank = 0
+      this.probe = undefined
+    }])
+    this.steps.push([MOVE_S, () => { this.probe = undefined; this.main.readerOverride = () => c }])
+    this.steps.push([2, () => this.drive((t) => new vec3(3 * Math.sin(t * Math.PI * 2), 0, 0), watch)])
+    result("sway 3 cm at 1 Hz")
+    this.steps.push([MOVE_S, () => { this.main.readerOverride = () => c }])
+    this.steps.push([1.2, () => this.drive((t) => {
+      const u = Math.min(1, t / 0.8)
+      return new vec3(25 * u * u * (3 - 2 * u), 0, 0)
+    }, watch)])
+    result("lean 25 cm in 0.8 s")
+  }
+
+  private drive(at: (t: number) => vec3, watch: (t: number) => void): void {
+    const t0 = getTime()
+    this.main.readerOverride = () => at(getTime() - t0)
+    this.probeStart = t0
+    this.probe = watch
   }
 
   /** Each step acts, then waits. */

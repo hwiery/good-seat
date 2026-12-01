@@ -53,6 +53,13 @@ const HOLD_S = 0.2
 const DEADBAND_CM = 1.5
 const TELEPORT_CM = 40
 
+// Moving. While the head travels, no verdict is current, so none is shown. Fast alone is not enough to tell a slow walk
+// (peaks near 32 cm/s) from a lean (up to about 43), so distance from the last rest counts too: a lean stays near it.
+const FAST_CM_S = 45          // faster than this is travel at once
+const SLOW_CM_S = 18            // slower than this counts as stopped
+const TRAVEL_CM = 30          // and not slow, this far from the last rest, is travel as well
+const SETTLE_S = 0.08           // must stay slow this long before verdicts come back
+
 const BLIND_S = 0.9
 const SLATS = 9
 const SEAT_NEAR_CM = 45
@@ -90,7 +97,7 @@ const BODY: [number, number][] = [
 ]
 
 type Look = {mesh: RenderMesh; mat: Material}
-type Looks = Record<Level, Look>
+type Looks = Record<Level | "moving", Look>
 
 interface GuestView {
   id: string
@@ -150,6 +157,8 @@ export class GoodSeatMain extends BaseScriptComponent {
   // Readable by tests and the runtime inspector.
   verdicts: Verdict[] = []
   counts: Record<Level, number> = {clear: 0, harder: 0, no: 0}
+  /** True while the head travels; verdicts is then empty and nothing is shown as current. */
+  moving = false
   blindProgress = 0
   blindButton!: SceneObject
 
@@ -160,6 +169,8 @@ export class GoodSeatMain extends BaseScriptComponent {
   private cam!: Transform
   private cues: Cue[] = []
   private reader?: vec3
+  private rest!: vec3             // where the head last was slow
+  private slowFor = 0
   private guests: GuestView[] = []
   private mats: Record<string, Material> = {}
   private bust!: Looks
@@ -199,37 +210,73 @@ export class GoodSeatMain extends BaseScriptComponent {
     const dt = Math.min(getDeltaTime(), 0.1)
     const raw = this.readerOverride ? this.readerOverride() : this.cam.getWorldPosition()
     const jumped = !this.reader || raw.distance(this.reader) > TELEPORT_CM
-    this.reader = jumped ? raw : vec3.lerp(this.reader!, raw, 1 - Math.exp(-dt / SMOOTH_TAU_S))
+    // The low-pass and the speed use the real frame time, so one long frame does not look like a dash.
+    const real = Math.max(getDeltaTime(), 1e-3)
+    const before = this.reader
+    this.reader = jumped ? raw : vec3.lerp(this.reader!, raw, 1 - Math.exp(-real / SMOOTH_TAU_S))
+    const arrived = this.stepMoving(raw, jumped, jumped ? 0 : this.reader.distance(before!) / real, real)
 
     this.stepBlind(dt)
-    const p: P3 = {x: this.reader.x, y: this.reader.y, z: this.reader.z}
-    const raws = judgeAll(p, this.room)
-    let changed = false
-    this.guests.forEach((g, i) => {
-      if (this.settle(g, raws[i], dt)) changed = true
-      this.poseGuest(g, raw)
-    })
-    if (changed) {
-      this.verdicts = this.guests.map((g) => g.shown!)
-      this.counts = tally(this.verdicts)
-      this.tallyText.text = `${this.counts.clear} of ${this.guests.length} clear`
-      print("[GoodSeat] " + JSON.stringify(this.counts) + " " +
-        this.verdicts.map((v) => `${v.id}:${v.level}${v.reason ? "/" + v.reason : ""}`).join(" "))
+    if (!this.moving) {
+      const p: P3 = {x: this.reader.x, y: this.reader.y, z: this.reader.z}
+      const raws = judgeAll(p, this.room)
+      let changed = false
+      this.guests.forEach((g, i) => { if (this.settle(g, raws[i], dt, arrived)) changed = true })
+      if (changed) {
+        this.verdicts = this.guests.map((g) => g.shown!)
+        this.counts = tally(this.verdicts)
+        this.tallyText.text = `${this.counts.clear} of ${this.guests.length} clear`
+        print("[GoodSeat] " + JSON.stringify(this.counts) + " " +
+          this.verdicts.map((v) => `${v.id}:${v.level}${v.reason ? "/" + v.reason : ""}`).join(" "))
+      }
     }
+    this.guests.forEach((g) => this.poseGuest(g, raw))
     this.poseSeats(raw)
     this.posePanel(raw, dt, jumped)
     this.poseCues(dt, jumped)
   }
 
-  /** Commit a guest's new verdict only when it is steady. Returns true when the shown one changed. */
-  private settle(g: GuestView, v: Verdict, dt: number): boolean {
+  /** Enter or leave the moving state. Returns true on the frame the head has come to rest. */
+  private stepMoving(raw: vec3, jumped: boolean, speed: number, dt: number): boolean {
+    if (!this.moving) {
+      if (!jumped && speed < SLOW_CM_S) this.rest = this.reader!
+      const travelling = speed > FAST_CM_S || (speed > SLOW_CM_S && this.reader!.distance(this.rest) > TRAVEL_CM)
+      if (jumped || travelling) {
+        this.moving = true
+        this.slowFor = 0
+        this.showMoving()
+      }
+      return false
+    }
+    this.slowFor = !jumped && speed < SLOW_CM_S ? this.slowFor + dt : 0
+    if (this.slowFor < SETTLE_S) return false
+    this.moving = false
+    this.reader = raw             // drop what is left of the low-pass lag, so the verdicts are for here
+    this.rest = raw
+    return true
+  }
+
+  /** Nothing is judged while travelling: plain dim outlines, no labels, no counts. */
+  private showMoving(): void {
+    this.verdicts = []
+    this.counts = {clear: 0, harder: 0, no: 0}
+    this.tallyText.text = "Moving"
+    this.guests.forEach((g) => {
+      g.shown = undefined
+      this.paint(g)
+    })
+    print("[GoodSeat] moving")
+  }
+
+  /** Commit a guest's new verdict only when it is steady, or at once on arrival. Returns true when the shown one changed. */
+  private settle(g: GuestView, v: Verdict, dt: number, arrived: boolean): boolean {
     const key = v.level + v.reason
-    if (g.shown && key === g.shown.level + g.shown.reason) {
+    if (g.shown && !arrived && key === g.shown.level + g.shown.reason) {
       g.shown = v
       g.pendingFor = 0
       return false
     }
-    if (g.shown) {
+    if (g.shown && !arrived) {
       g.pendingFor = key === g.pending ? g.pendingFor + dt : 0
       g.pending = key
       const moved = !g.anchor || this.reader!.distance(g.anchor) > DEADBAND_CM
@@ -243,18 +290,19 @@ export class GoodSeatMain extends BaseScriptComponent {
   }
 
   private paint(g: GuestView): void {
-    const v = g.shown!
+    const v = g.shown
+    const level = v ? v.level : "moving"
     const wear = (r: RenderMeshVisual, look: Look) => {
       r.mesh = look.mesh
       r.mainMaterial = look.mat
     }
-    wear(g.outline, this.bust[v.level])
-    wear(g.miniOutline, this.mini[v.level])
-    wear(g.mouthLook, this.mouths[v.level])
-    g.fill.mainMaterial = this.mat(FILL[v.level])
-    g.miniFill.mainMaterial = this.mat(v.level === "clear" ? MINI_CLEAR : PLATE)
-    g.labelObj.enabled = v.level !== "clear"
-    g.label.text = REASON_TEXT[v.reason]
+    wear(g.outline, this.bust[level])
+    wear(g.miniOutline, this.mini[level])
+    wear(g.mouthLook, this.mouths[level])
+    g.fill.mainMaterial = this.mat(v ? FILL[v.level] : FILL.no)
+    g.miniFill.mainMaterial = this.mat(level === "clear" ? MINI_CLEAR : PLATE)
+    g.labelObj.enabled = v !== undefined && v.level !== "clear"
+    if (v) g.label.text = REASON_TEXT[v.reason]
   }
 
   /** Turn the bust to the reader and slide the face around the head by how far the guest is turned. */
@@ -268,7 +316,7 @@ export class GoodSeatMain extends BaseScriptComponent {
       this.onHead(g.eyes[0], yaw - 0.42, 2.6)
       this.onHead(g.eyes[1], yaw + 0.42, 2.6)
       this.onHead(g.mouth, yaw, -5)
-      if (g.shown && g.shown.level === "no") g.mouth.enabled = false   // lips cannot be read: not drawn
+      if (!g.shown || g.shown.level === "no") g.mouth.enabled = false   // lips cannot be read, or not judged: not drawn
       const s = Math.sin(yaw)
       g.nose.enabled = Math.cos(yaw) > -0.25 && Math.abs(s) > 0.3
       const nt = g.nose.getTransform()
@@ -413,8 +461,8 @@ export class GoodSeatMain extends BaseScriptComponent {
   /** What is on show now, read back from the scene for SelfCheck.ts. */
   report(): {tally: string; verdicts: string; labels: string; tallyText: string; button: string} {
     return {
-      tally: `${this.counts.clear}/${this.counts.harder}/${this.counts.no}`,
-      verdicts: this.guests.map((g) => `${g.id}:${g.shown?.level}/${g.shown?.reason}`).join(" "),
+      tally: this.moving ? "moving" : `${this.counts.clear}/${this.counts.harder}/${this.counts.no}`,
+      verdicts: this.guests.filter((g) => g.shown).map((g) => `${g.id}:${g.shown!.level}/${g.shown!.reason}`).join(" "),
       labels: this.guests.filter((g) => g.labelObj.isEnabledInHierarchy).map((g) => `${g.id}:${g.label.text}`).join(" "),
       tallyText: this.tallyText.text,
       button: this.buttonText.text,
@@ -500,6 +548,7 @@ export class GoodSeatMain extends BaseScriptComponent {
       clear: {mesh: solidMesh([line], clear, FRONT), mat: this.mat(ACCENT)},
       harder: {mesh: solidMesh([line], harder, FRONT), mat: this.mat(LIGHT)},
       no: {mesh: dashedMesh([line], no, FRONT, on, gap), mat: this.mat(SOFT)},
+      moving: {mesh: solidMesh([line], harder * 0.7, FRONT), mat: this.mat(FAINT)},
     }
   }
 
@@ -510,7 +559,7 @@ export class GoodSeatMain extends BaseScriptComponent {
     const lips = (w: number, h: number) => arc(0, 0, w, h, 0, 360, 18, flatXY)
     const thin = {mesh: solidMesh([lips(3, 1.1)], 0.55, FRONT), mat: this.mat(LIGHT)}
     this.chevrons = this.looks([flatXY(-1, 2.6), flatXY(1, 0), flatXY(-1, -2.6)], 0.8, 0.45, 0.6, 1.1, 0.75)
-    this.mouths = {clear: {mesh: fillMesh(lips(3.4, 1.5)), mat: this.mat(ACCENT)}, harder: thin, no: thin}
+    this.mouths = {clear: {mesh: fillMesh(lips(3.4, 1.5)), mat: this.mat(ACCENT)}, harder: thin, no: thin, moving: thin}
   }
 
   private buildCue(side: number): Cue {
