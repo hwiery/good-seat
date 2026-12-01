@@ -93,7 +93,7 @@ Result: `../prep/shots/run-40s.mp4`, one uncut 42 s take: arrival (0,20,130), si
 left end, back to centre, hover and press Lower blind at 35.9 s, hold.
 
 - 1392 by 2240 (portrait, the shape of the panel), H.264, 12 Mb/s, 63 MB, 1,222 frames: 29 per second on average.
-  Most frames 18 to 45 ms; 13 of 1,222 over 100 ms; worst 407 ms. Frozen stretches only in the planned holds.
+  Most frames 18 to 45 ms; 14 of 1,222 over 100 ms; worst 407 ms. Frozen stretches only in the planned holds.
 - The panel's room is "Evening Outdoor". The panel size decides the shape and size; resizing it was not tried.
 - It has an audio track, silent in both files measured (-inf dB). The toolkit says this track can carry the microphone, so
   strip it before publishing. `ffmpeg` was not available in the session, so it was not stripped.
