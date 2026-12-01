@@ -149,6 +149,10 @@ export class GoodSeatMain extends BaseScriptComponent {
   verdicts: Verdict[] = []
   counts: Record<Level, number> = {clear: 0, harder: 0, no: 0}
   blindProgress = 0
+  blindButton!: SceneObject
+
+  /** Test seam: only SelfCheck.ts sets this. Left undefined, the tracked camera is the reader. */
+  readerOverride?: () => vec3
 
   private room: Room = ROOM
   private cam!: Transform
@@ -190,7 +194,7 @@ export class GoodSeatMain extends BaseScriptComponent {
   // ─── Per-frame ────────────────────────────────────────────────────────────
   private update(): void {
     const dt = Math.min(getDeltaTime(), 0.1)
-    const raw = this.cam.getWorldPosition()
+    const raw = this.readerOverride ? this.readerOverride() : this.cam.getWorldPosition()
     const jumped = !this.reader || raw.distance(this.reader) > TELEPORT_CM
     this.reader = jumped ? raw : vec3.lerp(this.reader!, raw, 1 - Math.exp(-dt / SMOOTH_TAU_S))
 
@@ -400,6 +404,17 @@ export class GoodSeatMain extends BaseScriptComponent {
     if (d.length > 1) t.setWorldRotation(quat.lookAt(d.normalize(), UP))
   }
 
+  /** What is on show now, read back from the scene for SelfCheck.ts. */
+  report(): {tally: string; verdicts: string; labels: string; tallyText: string; button: string} {
+    return {
+      tally: `${this.counts.clear}/${this.counts.harder}/${this.counts.no}`,
+      verdicts: this.guests.map((g) => `${g.id}:${g.shown?.level}/${g.shown?.reason}`).join(" "),
+      labels: this.guests.filter((g) => g.labelObj.isEnabledInHierarchy).map((g) => `${g.id}:${g.label.text}`).join(" "),
+      tallyText: this.tallyText.text,
+      button: this.buttonText.text,
+    }
+  }
+
   // ─── Blind ────────────────────────────────────────────────────────────────
   private toggleBlind(): void {
     this.blindTarget = this.blindTarget === 1 ? 0 : 1
@@ -577,6 +592,7 @@ export class GoodSeatMain extends BaseScriptComponent {
     this.tallyText = this.text(this.obj(this.panel, "Tally", new vec3(0, 0.7, 0.3)), "", 46, 22, 2)
 
     const o = this.obj(this.panel, "BlindButton", new vec3(0, -4.2, 0.6))
+    this.blindButton = o
     const b = o.createComponent(Button.getTypeName()) as Button
     b.size = new vec3(16, 4.8, 1)   // before init
     this.buttonText = this.text(this.obj(o, "BlindButtonLabel", new vec3(0, 0, 0.9)), "Lower blind", 46, 14, 3)

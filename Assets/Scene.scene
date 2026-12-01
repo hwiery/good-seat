@@ -377,6 +377,22 @@
     - !<own> b54dc8b5-dbcf-4fcc-a310-fb436127cc60
   Components:
     []
+- !<ScriptComponent/11562cba-7c77-4d03-86e0-82b8cad05ee0>
+  PrefabRemaps:
+    []
+  Name: SelfCheck
+  Enabled: true
+  ScriptAsset: !<reference> 6181d9a1-3e51-44b6-8688-6759ae3323b7
+  ScriptInputsDefault:
+    run: true
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      run: false
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/11ac73c9-b802-4eb6-abf5-f73054ca7e20>
   PrefabRemaps:
     []
@@ -464,6 +480,7 @@
     []
   Components:
     - !<own> 63fde348-1012-4847-94ce-45bd74f4eaa9
+    - !<own> 11562cba-7c77-4d03-86e0-82b8cad05ee0
 - !<RenderMeshVisual/1f969daa-5809-4500-b314-98d91ccba131>
   PrefabRemaps:
     []
