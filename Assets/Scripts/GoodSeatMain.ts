@@ -14,21 +14,21 @@ const LINE_MAT = requireAsset("../Materials/LineMat.mat") as Material
 
 const ROOM: Room = {
   guests: [
-    {id: "A", head: {x: -60, y: 0, z: -144}},
+    {id: "A", head: {x: -48, y: 0, z: -144}},
     {id: "B", head: {x: 0, y: 0, z: -144}},
-    {id: "C", head: {x: 60, y: 0, z: -144}},
-    {id: "D", head: {x: -60, y: 0, z: 0}},
-    {id: "E", head: {x: 60, y: 0, z: 0}},
+    {id: "C", head: {x: 48, y: 0, z: -144}},
+    {id: "D", head: {x: -48, y: 0, z: 0}},
+    {id: "E", head: {x: 48, y: 0, z: 0}},
   ],
   tableCentre: {x: 0, y: 0, z: -72},
   window: {x0: -130, x1: 70, y0: -30, y1: 90, wallZ: -272},
   blindDown: false,
 }
-const TABLE = {y: -35, z: -72, halfW: 95, halfD: 42}
+const TABLE = {y: -35, z: -72, halfW: 75, halfD: 42}
 const SEATS = [
-  {name: "Left", pos: new vec3(-128, 0, -72), marker: new vec3(-TABLE.halfW + 12, TABLE.y, -72)},
+  {name: "Left", pos: new vec3(-106, 0, -72), marker: new vec3(-TABLE.halfW + 12, TABLE.y, -72)},
   {name: "Centre", pos: new vec3(0, 0, 0), marker: new vec3(0, TABLE.y, TABLE.z + TABLE.halfD - 12)},
-  {name: "Right", pos: new vec3(128, 0, -72), marker: new vec3(TABLE.halfW - 12, TABLE.y, -72)},
+  {name: "Right", pos: new vec3(106, 0, -72), marker: new vec3(TABLE.halfW - 12, TABLE.y, -72)},
 ]
 
 // Additive display: dark is transparent, so dim fills read as faint glass but still hide what is behind.
@@ -64,6 +64,15 @@ const FOLLOW_START_DEG = 14
 const FOLLOW_STOP_DEG = 2
 const FOLLOW_MAX_DEG = 50
 const MINI_SCALE = 0.075
+// Edge cue: one chevron per side, for the nearest guest out of view who is not clear.
+const LABEL_CM = 17.5
+const LABEL_MIN_CM = 13.4
+const LABEL_TAN = 0.287         // 16 degrees up
+const CUE_CM = 110
+const CUE_EDGE = 0.8            // share of the half view, so it stays off the very rim and off the next head
+const CUE_LEVEL_MAX = 0.45      // share of the half view it may slide up or down to stay at eye level
+const CUE_HYST_DEG = 1
+const CUE_LAG_S = 0.12
 
 const REASON_TEXT: Record<Reason, string> = {
   "": "", angled: "Angled", profile: "Side view", turned: "Turned away", backlit: "Backlit", blocked: "Blocked",
@@ -103,6 +112,13 @@ interface GuestView {
   anchor?: vec3
 }
 
+interface Cue {
+  side: number
+  root: SceneObject
+  visual: RenderMeshVisual
+  guest?: GuestView
+}
+
 const flatXY = (a: number, b: number) => new vec3(a, b, 0)
 
 /** Head-and-shoulders line from bottom left to bottom right, in cm around the eyes. */
@@ -136,12 +152,14 @@ export class GoodSeatMain extends BaseScriptComponent {
 
   private room: Room = ROOM
   private cam!: Transform
+  private cues: Cue[] = []
   private reader?: vec3
   private guests: GuestView[] = []
   private mats: Record<string, Material> = {}
   private bust!: Looks
   private mini!: Looks
   private mouths!: Looks
+  private chevrons!: Looks
   private blindTarget = 0
   private slats: SceneObject[] = []
   private panel!: SceneObject
@@ -161,6 +179,7 @@ export class GoodSeatMain extends BaseScriptComponent {
     ROOM.guests.forEach((g) => this.guests.push(this.buildGuest(g.id, new vec3(g.head.x, g.head.y, g.head.z))))
     this.buildSeats()
     this.buildPanel()
+    this.cues = [-1, 1].map((side) => this.buildCue(side))
 
     this.createEvent("OnStartEvent").bind(() => {
       this.cam = WorldCameraFinderProvider.getInstance().getTransform()
@@ -192,6 +211,7 @@ export class GoodSeatMain extends BaseScriptComponent {
     }
     this.poseSeats(raw)
     this.posePanel(raw, dt, jumped)
+    this.poseCues(dt, jumped)
   }
 
   /** Commit a guest's new verdict only when it is steady. Returns true when the shown one changed. */
@@ -249,6 +269,8 @@ export class GoodSeatMain extends BaseScriptComponent {
       nt.setLocalScale(new vec3(s, 1, 1))
     }
     const t = g.labelObj.getTransform()
+    // A guest at arm's length fills the view, so the label comes down to stay inside it.
+    t.setWorldPosition(g.head.add(UP.uniformScale(Math.max(LABEL_MIN_CM, Math.min(LABEL_CM, d.length * LABEL_TAN)))))
     this.face(t, eye)
     const k = this.textScale(t.getWorldPosition(), eye)
     t.setLocalScale(new vec3(k, k, k))
@@ -267,12 +289,22 @@ export class GoodSeatMain extends BaseScriptComponent {
     this.seats.forEach((s, i) => {
       const here = Math.sqrt((eye.x - s.pos.x) ** 2 + (eye.z - s.pos.z) ** 2) < SEAT_NEAR_CM
       s.dot.enabled = here
-      s.label.enabled = i !== this.seat
       const t = s.label.getTransform()
+      s.label.enabled = i !== this.seat && !this.behindConsole(t.getWorldPosition(), eye)
       this.face(t, eye)
       const k = this.textScale(t.getWorldPosition(), eye)
       t.setLocalScale(new vec3(k, k, k))
     })
+  }
+
+  /** Does the line from the eye to a point cross the console, with room for a short word? */
+  private behindConsole(p: vec3, eye: vec3): boolean {
+    const inv = this.panel.getTransform().getInvertedWorldTransform()
+    const a = inv.multiplyPoint(eye)
+    const b = inv.multiplyPoint(p)
+    if (a.z <= 0 || b.z >= 0) return false
+    const hit = vec3.lerp(a, b, a.z / (a.z - b.z))
+    return Math.abs(hit.x) < 16 && Math.abs(hit.y) < 8.6
   }
 
   private posePanel(eye: vec3, dt: number, jumped: boolean): void {
@@ -313,6 +345,49 @@ export class GoodSeatMain extends BaseScriptComponent {
     this.guests.slice().sort((m, n) => bearing(m) - bearing(n)).forEach((g, i) => {
       g.mini.getTransform().setLocalPosition(new vec3((i - 2) * 4.6, 4.4, 0.3))
     })
+  }
+
+  /** Chevrons near the view's left and right edge. They keep to world eye level and trail the head a little. */
+  private poseCues(dt: number, jumped: boolean): void {
+    const eye = this.cam.getWorldPosition()
+    const f = this.cam.back
+    const r = this.cam.right
+    const u = this.cam.up
+    const camera = WorldCameraFinderProvider.getInstance()
+    const edge = (x: number, y: number, axis: vec3) => {
+      const d = camera.screenSpaceToWorldSpace(x, y, 100).sub(eye)
+      return Math.atan2(Math.abs(d.dot(axis)), d.dot(f))
+    }
+    const top = edge(0.5, 0, u) * CUE_LEVEL_MAX
+    const level = Math.max(-top, Math.min(top, -Math.asin(Math.max(-1, Math.min(1, f.y)))))
+    for (const c of this.cues) {
+      const side = edge(c.side < 0 ? 0 : 1, 0.5, r)
+      let nearest: GuestView | undefined
+      let least = Infinity
+      for (const g of this.guests) {
+        if (!g.shown || g.shown.level === "clear") continue
+        const d = g.head.sub(eye)
+        const az = Math.atan2(d.dot(r), d.dot(f)) * c.side
+        // In view means the head's centre is. A cue already up goes at that point; a new one needs a little more.
+        const past = az - side
+        if (az > 0 && past > (c.guest === g ? 0 : CUE_HYST_DEG * Math.PI / 180) && az < least) {
+          least = az
+          nearest = g
+        }
+      }
+      const fresh = !c.guest || jumped
+      c.guest = nearest
+      c.root.enabled = nearest !== undefined
+      if (!nearest) continue
+      const look = this.chevrons[nearest.shown!.level]
+      c.visual.mesh = look.mesh
+      c.visual.mainMaterial = look.mat
+      const dir = f.add(r.uniformScale(c.side * Math.tan(side * CUE_EDGE))).add(u.uniformScale(Math.tan(level))).normalize()
+      const goal = eye.add(dir.uniformScale(CUE_CM))
+      const t = c.root.getTransform()
+      t.setWorldPosition(fresh ? goal : vec3.lerp(t.getWorldPosition(), goal, 1 - Math.exp(-dt / CUE_LAG_S)))
+      this.face(t, eye)
+    }
   }
 
   /** Constant apparent size, bounded so a close label does not shrink to nothing. */
@@ -413,7 +488,17 @@ export class GoodSeatMain extends BaseScriptComponent {
     this.mini = this.looks(line.map((p) => p.uniformScale(MINI_SCALE)), 0.42, 0.17, 0.28, 0.62, 0.52)
     const lips = (w: number, h: number) => arc(0, 0, w, h, 0, 360, 18, flatXY)
     const thin = {mesh: solidMesh([lips(3, 1.1)], 0.55, FRONT), mat: this.mat(LIGHT)}
+    this.chevrons = this.looks([flatXY(-1, 2.6), flatXY(1, 0), flatXY(-1, -2.6)], 0.8, 0.45, 0.6, 1.1, 0.75)
     this.mouths = {clear: {mesh: fillMesh(lips(3.4, 1.5)), mat: this.mat(ACCENT)}, harder: thin, no: thin}
+  }
+
+  private buildCue(side: number): Cue {
+    const root = this.obj(this.getSceneObject(), side < 0 ? "Cue left" : "Cue right")
+    root.getTransform().setLocalScale(new vec3(side, 1, 1))
+    const visual = this.draw(root, "Chevron", this.chevrons.harder.mesh, LIGHT)
+    visual.renderOrder = 5
+    root.enabled = false
+    return {side, root, visual}
   }
 
   private buildGuest(id: string, head: vec3): GuestView {
@@ -425,7 +510,7 @@ export class GoodSeatMain extends BaseScriptComponent {
     const eyes = ["Eye L", "Eye R"].map((n) => this.draw(root, n, dot, SOFT).getSceneObject())
     const nose = this.draw(root, "Nose", solidMesh([[flatXY(0, 2.4), flatXY(2.6, -1.4), flatXY(0, -2)]], 0.7, FRONT), SOFT)
     const mouthLook = this.draw(root, "Mouth", this.mouths.harder.mesh, LIGHT)
-    const labelObj = this.obj(this.getSceneObject(), "Label " + id, head.add(new vec3(0, 17.5, 0)))
+    const labelObj = this.obj(this.getSceneObject(), "Label " + id, head.add(UP.uniformScale(LABEL_CM)))
     const label = this.text(labelObj, "", 52, 24, 4)
     labelObj.enabled = false
     const mini = this.obj(this.getSceneObject(), "Mini " + id)
