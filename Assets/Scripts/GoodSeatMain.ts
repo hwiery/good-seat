@@ -79,7 +79,8 @@ const LABEL_CM = 16
 const LABEL_MIN_CM = 13.4
 const LABEL_HALF_PER_CHAR = 0.0043   // half width per character, as a tangent: labels keep one apparent size
 const LABEL_HALF_HIGH = 0.016   // half height, as a tangent
-const LABEL_RIM = 0.96          // share of the half view a label's end may reach
+const LABEL_SCALE_CM = 75       // text is drawn at scale 1 at this distance
+const LABEL_RIM = 0.96         // share of the half view a label's end may reach
 const LABEL_TAN = 0.287         // 16 degrees up
 const CUE_CM = 110
 const CUE_EDGE = 0.935          // share of the half view: past the outermost head of the far row
@@ -121,6 +122,7 @@ interface GuestView {
   miniFill: RenderMeshVisual
   label: Text
   labelObj: SceneObject
+  labelPlate: RenderMeshVisual
   shown?: Verdict
   pending: string
   pendingFor: number
@@ -186,6 +188,7 @@ export class GoodSeatMain extends BaseScriptComponent {
   private mini!: Looks
   private mouths!: Looks
   private chevrons!: Looks
+  private labelPlates = {} as Record<Reason, RenderMesh>
   private blindTarget = 0
   private slats: SceneObject[] = []
   private panel!: SceneObject
@@ -314,7 +317,10 @@ export class GoodSeatMain extends BaseScriptComponent {
     g.fill.mainMaterial = this.mat(v ? FILL[v.level] : FILL.no)
     g.miniFill.mainMaterial = this.mat(level === "clear" ? MINI_CLEAR : PLATE)
     g.labelObj.enabled = v !== undefined && v.level !== "clear"
-    if (v) g.label.text = REASON_TEXT[v.reason]
+    if (v) {
+      g.label.text = REASON_TEXT[v.reason]
+      g.labelPlate.mesh = this.labelPlates[v.reason]
+    }
   }
 
   /** Turn the bust to the reader and slide the face around the head by how far the guest is turned. */
@@ -504,7 +510,7 @@ export class GoodSeatMain extends BaseScriptComponent {
 
   /** Constant apparent size, bounded so a close label does not shrink to nothing. */
   private textScale(pos: vec3, eye: vec3): number {
-    return Math.max(0.6, Math.min(4, pos.distance(eye) / 75))
+    return Math.max(0.6, Math.min(4, pos.distance(eye) / LABEL_SCALE_CM))
   }
 
   private face(t: Transform, eye: vec3): void {
@@ -610,6 +616,9 @@ export class GoodSeatMain extends BaseScriptComponent {
     // Every material is made now, not when a verdict first needs it.
     const all = [FILL.clear, FILL.harder, FILL.no, MINI_CLEAR, PLATE, PANE, SLAT, SLAT_EDGE, FAINT, SOFT, LIGHT, ACCENT]
     all.forEach((c) => this.mat(c))
+    Object.keys(REASON_TEXT).forEach((k) => {
+      this.labelPlates[k as Reason] = this.plateMesh(REASON_TEXT[k as Reason], 52)
+    })
     const line = bustLine()
     this.bust = this.looks(line, 2, 0.8, 1, 3.4, 3)
     this.mini = this.looks(line.map((p) => p.uniformScale(MINI_SCALE)), 0.42, 0.17, 0.28, 0.62, 0.52)
@@ -617,6 +626,17 @@ export class GoodSeatMain extends BaseScriptComponent {
     const thin = {mesh: solidMesh([lips(3, 1.1)], 0.55, FRONT), mat: this.mat(LIGHT)}
     this.chevrons = this.looks([flatXY(-1, 2.6), flatXY(1, 0), flatXY(-1, -2.6)], 0.8, 0.45, 0.6, 1.1, 0.75)
     this.mouths = {clear: {mesh: fillMesh(lips(3.4, 1.5)), mat: this.mat(ACCENT)}, harder: thin, no: thin, moving: thin}
+  }
+
+  /** Backing for one word, in the text's own units. Almost black, so on the display it only hides the lines behind the word. */
+  private plateMesh(word: string, size: number): RenderMesh {
+    const k = LABEL_SCALE_CM * size / 52
+    const hh = LABEL_HALF_HIGH * k
+    return fillMesh(roundRect(Math.max(hh, word.length * LABEL_HALF_PER_CHAR * k + 0.3), hh, 0.45, flatXY))
+  }
+
+  private backPlate(host: SceneObject, mesh: RenderMesh): RenderMeshVisual {
+    return this.draw(host, "Label plate", mesh, FILL.no, new vec3(0, 0, -0.3))
   }
 
   private buildCue(side: number): Cue {
@@ -639,11 +659,12 @@ export class GoodSeatMain extends BaseScriptComponent {
     const mouthLook = this.draw(root, "Mouth", this.mouths.harder.mesh, LIGHT)
     const labelObj = this.obj(this.getSceneObject(), "Label " + id, head.add(UP.uniformScale(LABEL_CM)))
     const label = this.text(labelObj, "", 52, 24, 4)
+    const labelPlate = this.backPlate(labelObj, this.labelPlates.angled)
     labelObj.enabled = false
     const mini = this.obj(this.getSceneObject(), "Mini " + id)
     return {
       id, head, root, fill, outline, eyes, nose: nose.getSceneObject(),
-      mouth: mouthLook.getSceneObject(), mouthLook, label, labelObj, mini,
+      mouth: mouthLook.getSceneObject(), mouthLook, label, labelObj, labelPlate, mini,
       facing: new vec3(c.x - head.x, 0, c.z - head.z).normalize(),
       miniFill: this.draw(mini, "Fill", bustFill(MINI_SCALE), PLATE, new vec3(0, 0, -0.05)),
       miniOutline: this.draw(mini, "Outline", this.mini.no.mesh, SOFT),
@@ -691,6 +712,7 @@ export class GoodSeatMain extends BaseScriptComponent {
       const dot = this.draw(o, "Dot", dotMesh, LIGHT).getSceneObject()
       const label = this.obj(o, "Seat label", new vec3(0, 10.5, 0))   // between the console and the far shoulders
       this.text(label, s.name, 40, 20, 4)
+      this.backPlate(label, this.plateMesh(s.name, 40))
       this.seats.push({pos: s.pos, dot, label})
     }
   }

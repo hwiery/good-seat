@@ -70,6 +70,11 @@ side, for the nearest non-clear guest with more than a third of the head cut, 4.
 A partly visible guest's chevron stands beside the head. D and E are never in view with A, B, C from the centre seat; the row and
 the chevrons are the substitute. Only these views were looked at.
 
+Label plates (fifth pass): each guest and seat label has an almost black, depth-writing plate just behind its word, one prebuilt
+mesh per word, so window, blind and table lines behind no longer cross it. Over the window pane a plate shows as a darker rounded
+box; elsewhere it is nearly invisible. It hides only what is behind: a nearer guest's line can still cross a label (seen with the
+seat label "Left" and D's dashed neck, from behind the centre seat). Seen at the centre, both end seats and arrival, not on a device.
+
 ## First press ignored: cause found, not a Lens bug
 
 InteractionKit's `MouseInteractor` finds its target with a ray cast whose answer arrives a frame after the pointer moves, and
@@ -82,33 +87,68 @@ already there, 5 of 5; real hover then touch, 5 of 5. Not re-run in the fourth p
 50 checks: the 42 from before (seats, blind, press) and 8 for the moving state (a walk from centre to left at 100 cm/s with a dead
 stop, sampled every frame; a 3 cm sway; a 25 cm lean in 0.8 s). Counts as run:
 
-- Final code, both previews at once: 50/50 in 6 of 6 runs. Verdicts back 0.26 to 0.29 s after the stop.
+- Final code (fifth pass, label plates added): one run, both previews at once, 50/50 in each. Headless: verdicts back 0.30 s after
+  the stop.
+- Fourth pass, same code without the plates: 50/50 in 6 of 6 runs. Verdicts back 0.26 to 0.29 s after the stop.
 - With the earlier 45 cm/s threshold: 6 runs 50/50; then, after the prebuild change, 11 of 12 runs 50/50 and one 49/50 (the lean).
 - Deliberate break (moving thresholds out of reach), since removed: 48/50 FAIL in both previews, with the two expected lines.
 - The press goes through InteractionKit's dispatcher; aiming is not part of it. The reader moves through
   `GoodSeatMain.readerOverride`, which only the self-check sets; edge cues, label sliding and gaze following are not covered.
 - `run: true` under `ScriptInputsDefault` in `Scene.scene` is not a stored value. Every input is listed there as `true`, including
   numbers, enums and themes: it marks an input that is at its declared default, which for `run` is false. There is nothing to
-  change; a re-add of the component was tried, left a duplicate, and was undone before saving. With it off, nothing is printed
-  (log of the last refresh).
+  change; a re-add of the component was tried, left a duplicate, and was undone before saving. With it off, the self-check prints
+  nothing (headless log after the fifth-pass run). `GoodSeatMain` still prints one `[GoodSeat]` line per verdict change.
 - To run it: tick `run` on GoodSeat/SelfCheck, refresh the preview, read the log, untick it.
 
 ## Video without screen recording: works
 
-`../prep/record-run-v2.ts` (through `ExecuteEditorCode`) uses the visible panel's `recordVideo` and `pose`. The press uses the
-panel's `sendGesture` (Hover, Touch), which is on the object but not in `editor.d.ts`, so it may change. `InjectPreviewGesture`
-on the recording panel cancels the recording.
+`../prep/record-run-v3.ts` (through `ExecuteEditorCode`) uses the visible panel's `recordVideo`, `pose` and `setViewport` (in
+`editor.d.ts` on `LensPreview`; the panel object has them too). The press uses the panel's `sendGesture` (Hover, Touch), which is on
+the object but not in `editor.d.ts`, so it may change. `InjectPreviewGesture` on the recording panel cancels the recording.
 
-- Result: `../prep/shots/run-40s-v2.mp4`, one uncut 50 s take, the third of three (the other two were deleted): arrival, walk to the
+### Fifth pass: run-v3.mp4, the current take
+
+- `../prep/shots/run-v3.mp4`: the final code, one uncut 50 s take, Sunlit Room, same route as v2, the third of three (the other two
+  were deleted). Headless preview closed. Stills, one per 4 s, each looked at: `../prep/shots/v3-frames`.
+- Rendered at 928 by 1494 through `setViewport`, restored to 1392 by 2241 afterwards (checked by screenshot size). H.264, 5.3 Mb/s,
+  33 MB. It has an audio track (its level was not measured in this pass): strip it before publishing.
+- After the press the pointer moves off the button and leaves (Hover Changed, then Ended). No cursor ring in the stills at 44 and 48 s.
+
+| Event in the take (s) | Seen in the video | Script or log |
+|---|---|---|
+| Sit at centre: verdicts back (1 of 5) | 8.30 | log 8.45; head fully still at 9.0 |
+| End seat (right): verdicts back (2 of 5) | 29.60 | log 29.73; head fully still at 30.0 |
+| Back at centre: verdicts back (1 of 5) | 40.07 | log 40.21; head fully still at 41.0 |
+| Press: button shows pressed; label changes on release | 43.23; 43.37 | touch sent 43.20; released 43.42 |
+| 3 of 5 clear | 44.40 | log 44.56 |
+
+Video times come from frames sampled every 1/30 s, so about 0.04 s either way. The last column counts from the script's start, which is
+about 0.14 s before the video's first frame: subtract 0.14 to place "head fully still" in the video.
+
+Frame times of the three takes (all at 928 by 1494):
+
+| | Take 1 | Take 2 | Take 3 (kept) |
+|---|---|---|---|
+| Frames, frames per second | 1197, 23.9 | 1309, 26.2 | 1493, 29.8 |
+| Median, 95th, 99th percentile | 38, 68, 87 ms | 33, 68, 80 ms | 28, 65, 75 ms |
+| Over 50, over 100, over 200 ms | 362, 8, 0 | 348, 3, 0 | 239, 3, 0 |
+| Worst | 117 ms | 120 ms | 112 ms |
+
+All three are above v2's 21.3, but they differ by 6 frames per second among themselves, with nothing changed between them. So the
+smaller render size is a likely help, not a proven one: no take at the old size was made in this pass.
+
+### Fourth pass: run-40s-v2.mp4, older code
+
+- Result: `../prep/shots/run-40s-v2.mp4` (`record-run-v2.ts`), one uncut 50 s take, the third of three (the other two were deleted): arrival, walk to the
   centre, look left and right, walk to the **right** end, back to centre, hover and press Lower blind at 43.2 s, hold. Stills, one
   per 4 s: `../prep/shots/v2-frames`. `run-40s.mp4` was not changed.
 - The first recording went to the left end. In the Sunlit Room that path goes through a piece of the room's furniture, so this one
   goes to the right end (mirrored, same 2/2/1). A shelf beside the arrival path is avoided with a small curve.
-- **The take was made with the 45 cm/s moving threshold, before it was raised to 60.** Nothing else in the Lens changed after it.
+- **The take was made with the 45 cm/s moving threshold, before it was raised to 60**, and before the label plates.
 - Seen in the 13 stills (each looked at): heads and labels whole at the seats; "Moving" in transit; at the end 3 of 5 clear, blind
   down. In transit the console is often partly or wholly out of view, because it stays at the seat. While the head turns the console
-  lags and is cut at one side until it catches up. At the end seat the window frame line runs through the word "Angled". A cursor
-  ring is drawn on the button after the press.
+  lags and is cut at one side until it catches up. At the end seat the window frame line runs through the word "Angled", and a cursor
+  ring is drawn on the button after the press: both gone in v3. The rest holds for v3 too.
 - Room: the panel was switched from "Evening Outdoor" to "Sunlit Room" with `PreviewPanelTool setConfig`, no prompt. The Lens's
   window is a pale pane on the room's far wall, over two framed posters and partly over furniture; it is not one of the room's own
   (curtained) windows. Lowered, the blind is thin slats and the posters show through, since the display is additive. Evening Room
@@ -143,7 +183,7 @@ only when the seat changes. The headless preview was closed while recording.
 
 ## Frame rate
 
-Only the recordings above, in a 1392 by 2240 panel on this Mac. No device number.
+Only the recordings above, on this Mac: v3 rendered at 928 by 1494, the earlier ones at 1392 by 2240. No device number.
 
 ## Deviations from the brief
 
@@ -161,16 +201,16 @@ Only the recordings above, in a 1392 by 2240 panel on this Mac. No device number
 - Device, hand input, comfort, brightness in real light, text legibility on the display, device performance.
 - The moving state and steadying with a real head: its speeds are simulated, and real tracking jitter may cross them.
 - The edge cue on the device's real field of view.
-- A person using a mouse in the preview. The panel-size effect on the recording.
+- A person using a mouse in the preview. The render size's effect on its own (see the v3 takes).
 
 ## Repository notes
 
 - `Packages/AiPreviewAgentInspect.lspkg` is removed (nothing outside its own metadata referred to it; the preview compiles and runs).
   Lens Studio's inspection tools install it again when used.
 - `.virtual-scene.json` and `.gitattributes` are untracked and were left alone.
-- `../prep/core/Sightline.test.ts`, "shipped layout numbers", still holds the layout from before the fourth pass. It passes, but it
-  no longer describes this Lens.
-- Helpers outside this repository: `../prep/record-run.ts`, `record-run-v2.ts`, `press-trials.ts`, `pose-panel.ts`,
+- `../prep/core/Sightline.test.ts`, "shipped layout numbers", holds the layout shipped here (updated by the main session). 8 of 8
+  tests pass, run in the fifth pass.
+- Helpers outside this repository: `../prep/record-run.ts`, `record-run-v2.ts`, `record-run-v3.ts`, `press-trials.ts`, `pose-panel.ts`,
   `calc-geometry.ts`, `calc-margin.ts`, `calc-speed.ts`, `frame-times.mjs`.
 - The panel's room is a local Lens Studio setting and is not stored in this repository.
 
@@ -179,6 +219,5 @@ Only the recordings above, in a 1392 by 2240 panel on this Mac. No device number
 1. Allow or deny the LEAF Plugin prompt, then whether to restore `../prep/leaf-held` and update its tests.
 2. Whether the console should follow seat and gaze, or stay fixed.
 3. Whether chevrons plus the row are enough for the guests that do not fit the view.
-4. Whether the v2 video's frame rate is good enough, or it is recorded again on a quieter Mac (with the 60 cm/s threshold).
+4. Whether the v3 video's frame rate (29.8) and size (928 by 1494) are good enough, or it is recorded again.
 5. Whether a press made with an undocumented call is acceptable in the video, or a person should press it on camera.
-6. Whether to update the layout in the core test.
