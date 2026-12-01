@@ -56,9 +56,9 @@ const TELEPORT_CM = 40
 
 // Moving. While the head travels, no verdict is current, so none is shown. Fast alone is not enough to tell a slow walk
 // (peaks near 32 cm/s) from a lean (up to about 43), so distance from the last rest counts too: a lean stays near it.
-const FAST_CM_S = 45          // faster than this is travel at once
+const FAST_CM_S = 60            // faster than this is travel at once; 45 was tripped once by a lean seen through uneven frames
 const SLOW_CM_S = 18            // slower than this counts as stopped
-const TRAVEL_CM = 30          // and not slow, this far from the last rest, is travel as well
+const TRAVEL_CM = 30            // and not slow, this far from the last rest, is travel as well
 const SETTLE_S = 0.08           // must stay slow this long before verdicts come back
 
 const BLIND_S = 0.9
@@ -70,7 +70,7 @@ const CONSOLE_DOWN_DEG = 18.4
 const CONSOLE_MAX_SCALE = 1.6   // grows when the reader steps back from the seat
 const FOLLOW_START_DEG = 14
 const FOLLOW_STOP_DEG = 2
-const REST_OFF_DEG = 3
+const REST_OFF_DEG = 1
 const REST_S = 0.8
 const FOLLOW_MAX_DEG = 50
 const MINI_SCALE = 0.075
@@ -193,6 +193,7 @@ export class GoodSeatMain extends BaseScriptComponent {
   private panelGoal = 0
   private following = false
   private restOff = 0
+  private rowDone = false
   private seat = 1
   private tallyText!: Text
   private buttonText!: Text
@@ -283,6 +284,7 @@ export class GoodSeatMain extends BaseScriptComponent {
     const key = v.level + v.reason
     if (g.shown && !arrived && key === g.shown.level + g.shown.reason) {
       g.shown = v
+      g.pending = ""
       g.pendingFor = 0
       return false
     }
@@ -447,6 +449,8 @@ export class GoodSeatMain extends BaseScriptComponent {
     t.setLocalScale(new vec3(k, k, k))
 
     // Row order follows the room, left to right as seen from this seat.
+    if (!moved && this.rowDone) return
+    this.rowDone = true
     const bearing = (g: GuestView) => {
       const v = g.head.sub(pos)
       return Math.atan2(v.dot(right), v.dot(ahead))
@@ -603,6 +607,9 @@ export class GoodSeatMain extends BaseScriptComponent {
   }
 
   private buildLooks(): void {
+    // Every material is made now, not when a verdict first needs it.
+    const all = [FILL.clear, FILL.harder, FILL.no, MINI_CLEAR, PLATE, PANE, SLAT, SLAT_EDGE, FAINT, SOFT, LIGHT, ACCENT]
+    all.forEach((c) => this.mat(c))
     const line = bustLine()
     this.bust = this.looks(line, 2, 0.8, 1, 3.4, 3)
     this.mini = this.looks(line.map((p) => p.uniformScale(MINI_SCALE)), 0.42, 0.17, 0.28, 0.62, 0.52)
@@ -688,6 +695,21 @@ export class GoodSeatMain extends BaseScriptComponent {
     }
   }
 
+  /** Draws every word once, very small behind the plate, so no glyph is rasterised during a verdict change. */
+  private warmText(): void {
+    const words = Object.keys(REASON_TEXT).map((k) => REASON_TEXT[k as Reason])
+      .concat(["Moving", "0123456789 of clear", "Lower blind", "Raise blind"])
+    const made = [40, 46, 52].map((size) => {
+      const o = this.obj(this.panel, "Warm text", new vec3(0, 0, -0.6))
+      o.getTransform().setLocalScale(new vec3(0.02, 0.02, 0.02))
+      this.text(o, words.join(" "), size, 40, 4)
+      return o
+    })
+    const e = this.createEvent("DelayedCallbackEvent")
+    e.bind(() => made.forEach((o) => o.destroy()))
+    e.reset(1.5)
+  }
+
   private buildPanel(): void {
     this.panel = this.obj(this.getSceneObject(), "Console")
     const shape = roundRect(12.6, 7.2, 2.2, flatXY)
@@ -696,6 +718,7 @@ export class GoodSeatMain extends BaseScriptComponent {
     this.guests.forEach((g) => g.mini.setParent(this.panel))
     this.tallyText = this.text(this.obj(this.panel, "Tally", new vec3(0, 0.7, 0.3)), "", 46, 22, 2)
 
+    this.warmText()
     const o = this.obj(this.panel, "BlindButton", new vec3(0, -4.2, 0.6))
     this.blindButton = o
     const b = o.createComponent(Button.getTypeName()) as Button
