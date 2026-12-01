@@ -1,80 +1,83 @@
 # Good Seat: prototype status
 
-**Status: blocked. Code is written, but the Lens has not been compiled, attached to the scene, run or looked at.**
+**Status: compiles, is attached to the scene, and runs in the Lens Studio 5.25.1 preview. Not run on a device. LEAF not run.**
 
-## What is blocking it
-
-Installing LEAF made Lens Studio open a permission prompt. Its log says:
-
-    20:32:36.942 [GuiPermission] Editor JS plugin permission prompt module: LEAF Plugin
-    20:32:36.943 [GuiPermission] Editor JS plugin permission prompt shown
-
-The plugin's manifest asks for `filesystem`, `asset_library` and `push_to_device`.
-
-From then on, a probe that creates a scene object failed every time with:
-
-    Invalid transition from Immutable to Mutable. You cannot change model in Observers.
-
-That the open prompt is the cause is an inference from the timing. I could not see the screen.
-Three calls also timed out: the LEAF install, material creation and a TypeScript recompile.
-
-The prompt was left for a person to answer. I did not click it and did not restart Lens Studio.
-Neither the prompt nor any message asked for a Snap login. The editor reports `isAuthorized: false`.
+The guests, table and window are hand-placed stand-ins. Head pose and the blind button are the only inputs.
 
 ## What exists
 
-| File | State |
+| File | Role |
 |---|---|
-| `Assets/Scripts/Sightline.ts` | Byte-identical to `../prep/core/Sightline.ts` (checked with `cmp`). No changes were made. |
-| `Assets/Scripts/Ribbon.ts` | Solid, dashed and filled line meshes. Not compiled. |
-| `Assets/Scripts/GoodSeatMain.ts` | Scene, judging, smoothing, blind, button, tally, seats. Not compiled. |
-| `Assets/Tests/*` | LEAF helper, three scenarios and `LeafIndex`. Not compiled, not run. |
+| `Assets/Scripts/Sightline.ts` | Judging. Not edited this session. |
+| `Assets/Scripts/Ribbon.ts` | Solid, dashed and filled meshes |
+| `Assets/Scripts/GoodSeatMain.ts` | Scene, steadying, blind, console. Attached to scene object `GoodSeat`. |
+| `Assets/Materials/LineMat.mat` | Unlit material, cloned per colour at runtime |
 
-On disk but not committed: `Packages/Leaf.lspkg` (4.0.0), `Packages/Bitmoji 3D.lsc` (its dependency),
-`Plugins/`, and `Assets/Materials/unlit.graphShader` (left over from the unfinished material).
-Not done: `Assets/Materials/LineMat.mat`, the `GoodSeat` and `LeafIndex` scene objects, saving the project.
+## Verdicts, as run (preview, real camera moves, final code)
 
-## Test results, as run
+Read from the Lens's `[GoodSeat]` log lines. Clear/harder/no:
 
-| Check | Result |
-|---|---|
-| `node --test ../prep/core/Sightline.test.ts` | 7 passed |
-| Node check of `Assets/Scripts/Sightline.ts` at the prototype's coordinates | 4 passed (3 seats asserted, step back only printed) |
-| LEAF `centre-blind`, `end-seats`, `reason-label` | **Not run** |
-| Runtime queries with the preview camera moved | **Not run** |
-| Preview screenshots of the Lens (4 viewpoints) | **Not taken** |
-
-Node output, clear/harder/no:
-
-| Reader | Window open | Blind down |
+| Seat | Blind up: expected / got | Blind down: expected / got |
 |---|---|---|
-| Centre (0,0,0) | 1/2/2 | 3/2/0 |
-| Left (-128,0,-72) | 2/2/1 | 2/3/0 |
-| Right (128,0,-72) | 2/2/1 | 2/3/0 |
-| Step back (0,20,90), no expected value given | 1/0/4 | 3/0/2 |
+| Centre (0,0,0) | 1/2/2 / **1/2/2** | 3/2/0 / **3/2/0** |
+| Left (-128,0,-72) | 2/2/1 / **2/2/1** | 2/3/0 / **2/3/0** |
+| Right (128,0,-72) | 2/2/1 / **2/2/1** | 2/3/0 / **2/3/0** |
+| Step back (0,20,90), no expected value | 1/0/4 | not run in preview |
 
-These check the geometry only, not smoothing, drawing, the button or the Lens.
+- The UIKit button was pressed at all three seats with `InjectPreviewGesture` taps (IK's MouseInteractor), and its
+  label changed each time. Not every seat/blind pair was reached by a press at that seat: left blind-down was read
+  after pressing at centre, for example.
+- `node --test ../prep/core/Sightline.test.ts`: 7 passed; `Sightline.ts` is byte-identical to `../prep/core` (`cmp`).
+- The first synthetic touch after a preview refresh only hovered, in three of three tries (one touch sequence, two taps);
+  in the two tries where a tap followed straight away at the same pose, it pressed.
+  This was not investigated. A cold pointer is a guess.
+- `PreviewInteractTool` (simulated hands) was **not used**: its helper depends on Leaf, which carries the
+  plugin permission prompt. So no hand pinch or poke has been tested.
+- Startup logs showed no script errors, only renderer and batcher warnings.
 
-## Design choices in the unrun code
+## Visual checks, as run (indoor "Sunlit Room" preview)
 
-- Steadying: position low-pass 0.12 s; a new level must hold 0.2 s and the reader must move 1.5 cm past the last change.
-- The window counts as covered only when the 0.7 s blind animation finishes.
-- A guest shows a front or a profile outline, depending on the viewing angle, so a flat outline is never seen edge-on.
-  This is an addition to the brief.
-- Seat markers lie on the table by each seat, with short names, rather than at the seats themselves.
-- LEAF scenarios turn off DeviceTracking and move the real camera. There is no test hook in the Lens.
-- The preview camera's default pose has been reset once. The headless preview uses the indoor "Sunlit Room".
+Screenshots: `../prep/shots/1..5-*.png`. They were judged from inline captures, because the saved PNGs could not be
+opened back in the session. The preview showed roughly 34 by 38 degrees, slightly more than the 32 by 37 asked for.
 
-## Known risks to check first
+| View | Result |
+|---|---|
+| Centre, ahead | B whole, with label; window reads as a window; guest row and tally visible. A and C show only a shoulder. |
+| Centre, looking down | Console, tally and button whole; B's head top is close to the upper edge. |
+| Step back | B whole down to the console; A and C are cut at the outer edge; D and E and the table sides are out of view. |
+| Left end, towards guests | B and C whole, guest row and tally whole, button below the view. A and E out of view. |
+| Centre, blind down | Pane replaced by slats; A, B and C turn green. Mid-motion frames were not looked at. |
 
-- The button is at (0,-22,-47), about 52 cm away and 25 degrees down. It may be outside the view until the reader looks down.
-- The button stays at the centre seat and is out of reach from the end seats.
-- D and E are beside the reader at 90 degrees, so they are out of view when looking straight ahead.
-- The `Backlit` label and dashes cross the window frame in view.
+"Nothing needed is cut off" is **not fully met by the guests themselves**: at centre A and C sit 22.6 degrees off axis, and
+from the step-back point the table needs about 77 degrees. The guest row is the substitute.
+The console hides the lower chest of guests behind it. The "Centre" seat label was moved after it touched E's outline.
+
+## Deviations from the brief
+
+- Guests are flat busts that turn to the reader. Eyes, nose and mouth slide to show which way they face. Lips are not drawn for "no".
+- Fills are dim and write depth, so a bust hides the window lines behind it.
+- Tally, guest row and button are one console. It moves to the nearest seat, and follows head yaw once it is more than
+  14 degrees off, up to 50. It grows up to 1.6 times when the reader is farther away. Row order is left to right from that seat.
+- Seat markers lie on the table, not at the seats.
+- The window counts as covered only when the 0.9 s blind animation ends.
+- Steadying: 0.12 s low-pass, 0.2 s hold, 1.5 cm deadband. A new seat can show the old verdicts for about 0.2 s.
+
+## Not tested
+
+- LEAF scenarios (held in `../prep/leaf-held`, not compiled against this code; the rewrite may break them).
+- Device, hand input, comfort, brightness in real light, text legibility on the display, performance.
+- Steadying under real head jitter, and the console following a continuously turning head (only jumps were tried).
+
+## Repository notes
+
+- The preview tools installed `Packages/AiPreviewAgentInspect.lspkg` (a plain package; no plugin prompt seen in the log I read).
+  Its scene object was deleted before saving, and the package is left untracked. A later query will add it again.
+- `.virtual-scene.json` is a tool dump, untracked. `.gitignore`, `.gitattributes` and the deleted `.agents/skills/plan-lens` files
+  were already changed when this session began and were left alone.
 
 ## A human must decide
 
-1. Allow or deny the LEAF Plugin prompt in Lens Studio. Either answer should free the editor.
-   If denied, the MCP LEAF tools will not work, and the checks fall back to camera moves and runtime queries.
-2. Whether to keep LEAF and Bitmoji 3D in the project (about 0.9 MB including `Plugins/`).
-3. Whether the blind button should follow the reader.
+1. Allow or deny the LEAF Plugin prompt, then whether to restore `../prep/leaf-held` and update its tests.
+2. Whether the console should follow seat and gaze, or stay fixed.
+3. Whether guests that do not fit the view need more than the row.
+4. Whether to keep the inspect package, and whether the pre-existing uncommitted changes are wanted.

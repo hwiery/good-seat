@@ -83,6 +83,14 @@ export function fillMesh(outline: vec3[]): RenderMesh {
   return quadMesh(quads)
 }
 
+/** Filled bust: a strip through left/right pairs plus a convex head. */
+export function rowsMesh(rows: [vec3, vec3][], head: vec3[]): RenderMesh {
+  const quads: Quad[] = []
+  for (let i = 0; i + 1 < rows.length; i++) quads.push([rows[i][0], rows[i][1], rows[i + 1][1], rows[i + 1][0]])
+  for (let i = 1; i + 1 < head.length; i++) quads.push([head[0], head[i], head[i + 1], head[i + 1]])
+  return quadMesh(quads)
+}
+
 export function arc(cx: number, cy: number, rx: number, ry: number, fromDeg: number, toDeg: number, n: number,
     map: (a: number, b: number) => vec3): vec3[] {
   const pts: vec3[] = []
