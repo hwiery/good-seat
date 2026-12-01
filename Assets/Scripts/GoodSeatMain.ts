@@ -14,14 +14,15 @@ const LINE_MAT = requireAsset("../Materials/LineMat.mat") as Material
 
 const ROOM: Room = {
   guests: [
-    {id: "A", head: {x: -48, y: 0, z: -144}},
-    {id: "B", head: {x: 0, y: 0, z: -144}},
-    {id: "C", head: {x: 48, y: 0, z: -144}},
+    // The far three sit close enough together for the centre seat and each end seat to hold them whole in one view.
+    {id: "A", head: {x: -37, y: 0, z: -170}},
+    {id: "B", head: {x: 0, y: 0, z: -170}},
+    {id: "C", head: {x: 37, y: 0, z: -170}},
     {id: "D", head: {x: -48, y: 0, z: 0}},
     {id: "E", head: {x: 48, y: 0, z: 0}},
   ],
   tableCentre: {x: 0, y: 0, z: -72},
-  window: {x0: -130, x1: 70, y0: -30, y1: 90, wallZ: -272},
+  window: {x0: -104, x1: 44, y0: -30, y1: 90, wallZ: -272},
   blindDown: false,
 }
 const TABLE = {y: -35, z: -72, halfW: 75, halfD: 42}
@@ -74,11 +75,16 @@ const REST_S = 0.8
 const FOLLOW_MAX_DEG = 50
 const MINI_SCALE = 0.075
 // Edge cue: one chevron per side, for the nearest guest out of view who is not clear.
-const LABEL_CM = 17.5
+const LABEL_CM = 16
 const LABEL_MIN_CM = 13.4
+const LABEL_HALF_PER_CHAR = 0.0043   // half width per character, as a tangent: labels keep one apparent size
+const LABEL_HALF_HIGH = 0.016   // half height, as a tangent
+const LABEL_RIM = 0.96          // share of the half view a label's end may reach
 const LABEL_TAN = 0.287         // 16 degrees up
 const CUE_CM = 110
-const CUE_EDGE = 0.8            // share of the half view, so it stays off the very rim and off the next head
+const CUE_EDGE = 0.935          // share of the half view: past the outermost head of the far row
+const CUE_DROP = 0.073          // 4.2 degrees below eye level, beside that head's neck
+const CUE_CUT = 1 / 3           // a guest cut by more than a third of the head counts as not in view
 const CUE_LEVEL_MAX = 0.45      // share of the half view it may slide up or down to stay at eye level
 const CUE_HYST_DEG = 1
 const CUE_LAG_S = 0.12
@@ -92,7 +98,7 @@ const HEAD_R = 8
 const HEAD_H = 10.6
 // Half widths and heights of shoulders and neck, bottom to top.
 const BODY: [number, number][] = [
-  [22, -34], [21.7, -29.5], [20.6, -26], [18.6, -23.2], [15.6, -21.2], [12, -19.6], [8.4, -18], [5.8, -16.2],
+  [19, -34], [18.8, -29.5], [18, -26], [16.4, -23.2], [14.2, -21.2], [11.2, -19.6], [8.2, -18], [5.8, -16.2],
   [5.2, -13.6], [5, -9],
 ]
 
@@ -171,6 +177,9 @@ export class GoodSeatMain extends BaseScriptComponent {
   private reader?: vec3
   private rest!: vec3             // where the head last was slow
   private slowFor = 0
+  private halfX = 0.29            // half the view, radians; measured from the camera in measureView
+  private halfY = 0.33
+  private viewAge = Infinity
   private guests: GuestView[] = []
   private mats: Record<string, Material> = {}
   private bust!: Looks
@@ -230,6 +239,7 @@ export class GoodSeatMain extends BaseScriptComponent {
           this.verdicts.map((v) => `${v.id}:${v.level}${v.reason ? "/" + v.reason : ""}`).join(" "))
       }
     }
+    this.measureView(dt)
     this.guests.forEach((g) => this.poseGuest(g, raw))
     this.poseSeats(raw)
     this.posePanel(raw, dt, jumped)
@@ -326,9 +336,50 @@ export class GoodSeatMain extends BaseScriptComponent {
     const t = g.labelObj.getTransform()
     // A guest at arm's length fills the view, so the label comes down to stay inside it.
     t.setWorldPosition(g.head.add(UP.uniformScale(Math.max(LABEL_MIN_CM, Math.min(LABEL_CM, d.length * LABEL_TAN)))))
+    this.slideLabel(g, t)
     this.face(t, eye)
     const k = this.textScale(t.getWorldPosition(), eye)
     t.setLocalScale(new vec3(k, k, k))
+  }
+
+  /** While part of the head is in view its label is kept whole: it slides along the rim, and down as far as the hair. */
+  private slideLabel(g: GuestView, t: Transform): void {
+    if (!g.labelObj.enabled) return
+    const eye = this.cam.getWorldPosition()
+    const r = this.cam.right
+    const d = t.getWorldPosition().sub(eye)
+    const ahead = d.dot(this.cam.back)
+    const h = g.head.sub(eye)
+    const az = Math.abs(Math.atan2(h.dot(r), h.dot(this.cam.back)))
+    if (ahead <= 1 || az - this.headAngle(h) > this.halfX) return
+    const room = Math.max(0, Math.tan(this.halfX) * LABEL_RIM - g.label.text.length * LABEL_HALF_PER_CHAR) * ahead
+    const x = d.dot(r)
+    const kept = Math.max(-room, Math.min(room, x))
+    const high = (Math.tan(this.halfY) * LABEL_RIM - LABEL_HALF_HIGH) * ahead
+    const spare = t.getWorldPosition().y - g.head.y - LABEL_MIN_CM
+    const drop = Math.max(0, Math.min(spare, d.dot(this.cam.up) - high))
+    if (kept !== x || drop > 0) {
+      t.setWorldPosition(t.getWorldPosition().add(r.uniformScale(kept - x)).sub(UP.uniformScale(drop)))
+    }
+  }
+
+  private headAngle(toHead: vec3): number {
+    return Math.asin(Math.min(1, (HEAD_R + 1) / toHead.length))
+  }
+
+  /** Half angles of the view. The view does not change often, so this is looked up twice a second. */
+  private measureView(dt: number): void {
+    this.viewAge += dt
+    if (this.viewAge < 0.5) return
+    this.viewAge = 0
+    const eye = this.cam.getWorldPosition()
+    const camera = WorldCameraFinderProvider.getInstance()
+    const half = (x: number, y: number, axis: vec3) => {
+      const d = camera.screenSpaceToWorldSpace(x, y, 100).sub(eye)
+      return Math.atan2(Math.abs(d.dot(axis)), d.dot(this.cam.back))
+    }
+    this.halfX = half(1, 0.5, this.cam.right)
+    this.halfY = half(0.5, 0, this.cam.up)
   }
 
   private onHead(o: SceneObject, azimuth: number, y: number): void {
@@ -405,32 +456,31 @@ export class GoodSeatMain extends BaseScriptComponent {
     })
   }
 
-  /** Chevrons near the view's left and right edge. They keep to world eye level and trail the head a little. */
+  /** Chevrons near the view's left and right edge. They keep a little below world eye level and trail the head. */
   private poseCues(dt: number, jumped: boolean): void {
     const eye = this.cam.getWorldPosition()
     const f = this.cam.back
     const r = this.cam.right
     const u = this.cam.up
-    const camera = WorldCameraFinderProvider.getInstance()
-    const edge = (x: number, y: number, axis: vec3) => {
-      const d = camera.screenSpaceToWorldSpace(x, y, 100).sub(eye)
-      return Math.atan2(Math.abs(d.dot(axis)), d.dot(f))
-    }
-    const top = edge(0.5, 0, u) * CUE_LEVEL_MAX
-    const level = Math.max(-top, Math.min(top, -Math.asin(Math.max(-1, Math.min(1, f.y)))))
+    const top = this.halfY * CUE_LEVEL_MAX
+    const level = Math.max(-top, Math.min(top, -Math.asin(Math.max(-1, Math.min(1, f.y))) - CUE_DROP))
+    const side = this.halfX
     for (const c of this.cues) {
-      const side = edge(c.side < 0 ? 0 : 1, 0.5, r)
       let nearest: GuestView | undefined
       let least = Infinity
+      let place = side * CUE_EDGE
       for (const g of this.guests) {
         if (!g.shown || g.shown.level === "clear") continue
         const d = g.head.sub(eye)
         const az = Math.atan2(d.dot(r), d.dot(f)) * c.side
-        // In view means the head's centre is. A cue already up goes at that point; a new one needs a little more.
-        const past = az - side
+        // In view means at most a third of the head is cut. A cue already up goes at that point; a new one needs a little more.
+        const ha = this.headAngle(d)
+        const past = az - side + ha * (1 - 2 * CUE_CUT)
         if (az > 0 && past > (c.guest === g ? 0 : CUE_HYST_DEG * Math.PI / 180) && az < least) {
           least = az
           nearest = g
+          // Beside a head that still shows, not on it.
+          place = Math.max(0.05, Math.min(side * CUE_EDGE, az - ha - 0.023))
         }
       }
       const fresh = !c.guest || jumped
@@ -440,7 +490,7 @@ export class GoodSeatMain extends BaseScriptComponent {
       const look = this.chevrons[nearest.shown!.level]
       c.visual.mesh = look.mesh
       c.visual.mainMaterial = look.mat
-      const dir = f.add(r.uniformScale(c.side * Math.tan(side * CUE_EDGE))).add(u.uniformScale(Math.tan(level))).normalize()
+      const dir = f.add(r.uniformScale(c.side * Math.tan(place))).add(u.uniformScale(Math.tan(level))).normalize()
       const goal = eye.add(dir.uniformScale(CUE_CM))
       const t = c.root.getTransform()
       t.setWorldPosition(fresh ? goal : vec3.lerp(t.getWorldPosition(), goal, 1 - Math.exp(-dt / CUE_LAG_S)))
