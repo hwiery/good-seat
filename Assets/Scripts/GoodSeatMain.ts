@@ -62,6 +62,8 @@ const CONSOLE_DOWN_DEG = 18.4
 const CONSOLE_MAX_SCALE = 1.6   // grows when the reader steps back from the seat
 const FOLLOW_START_DEG = 14
 const FOLLOW_STOP_DEG = 2
+const REST_OFF_DEG = 3
+const REST_S = 0.8
 const FOLLOW_MAX_DEG = 50
 const MINI_SCALE = 0.075
 // Edge cue: one chevron per side, for the nearest guest out of view who is not clear.
@@ -170,6 +172,7 @@ export class GoodSeatMain extends BaseScriptComponent {
   private panelYaw = 0
   private panelGoal = 0
   private following = false
+  private restOff = 0
   private seat = 1
   private tallyText!: Text
   private buttonText!: Text
@@ -326,7 +329,10 @@ export class GoodSeatMain extends BaseScriptComponent {
     const deg = Math.atan2(look.dot(right), look.dot(ahead)) * 180 / Math.PI
     const gaze = Math.max(-FOLLOW_MAX_DEG, Math.min(FOLLOW_MAX_DEG, deg))
     const off = Math.abs(gaze - this.panelGoal)
-    if (off > FOLLOW_START_DEG) this.following = true
+    // A small turn is ignored at first, but if the head rests there the console comes back to the middle;
+    // otherwise it could stay far enough off for the view to cut the button.
+    this.restOff = off > REST_OFF_DEG ? this.restOff + dt : 0
+    if (off > FOLLOW_START_DEG || this.restOff > REST_S) this.following = true
     if (this.following || moved) this.panelGoal = gaze
     if (off < FOLLOW_STOP_DEG) this.following = false
     if (jumped || moved) this.panelYaw = this.panelGoal
