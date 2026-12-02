@@ -18,6 +18,7 @@ const WALK_GRACE_S = 0.3 // the first moments of a walk, before the Lens can kno
 const SETTLE_MAX_S = 0.35 // verdicts must be back within this of the stop (about 0.3 s and a frame)
 const LOOK_DOWN_DEG = 10 // C5: looking across the table at the far row
 const LABEL_HALF_HIGH = 0.016
+const OUTLINE_HALF = 1   // half the "clear" outline's 2 cm width
 const WINDOW_BOTTOM = -30
 
 const SEAT: Record<string, vec3> = {
@@ -230,9 +231,10 @@ export class SelfCheck extends BaseScriptComponent {
     }])
   }
 
-  /** From the chair, look across the table toward the middle of the far row, 10 degrees down. */
+  /** From the chair, look across the table at the middle of the far row (halfway between A and C), 10 degrees down. */
   private poseCamera(at: vec3): void {
-    const flat = new vec3(0 - at.x, 0, -170 - at.z).normalize()
+    const toward = (x: number) => new vec3(x - at.x, 0, -170 - at.z).normalize()
+    const flat = toward(-37).add(toward(37)).normalize()
     const e = LOOK_DOWN_DEG * Math.PI / 180
     const d = flat.uniformScale(Math.cos(e)).add(new vec3(0, -Math.sin(e), 0))
     const t = this.camObj!.getTransform()
@@ -240,10 +242,13 @@ export class SelfCheck extends BaseScriptComponent {
     t.setWorldRotation(quat.lookAt(d.uniformScale(-1), new vec3(0, 1, 0)))   // a camera looks along its local -Z
   }
 
-  private inView(p: vec3): boolean {
+  private margin = 1   // smallest distance of a checked face or word point from the view's edge, as a share of the view
+
+  private inView(p: vec3, keep = false): boolean {
     const t = this.camObj!.getTransform()
     if (p.sub(t.getWorldPosition()).dot(t.back) <= 0) return false
     const s = this.camera!.worldSpaceToScreenSpace(p)
+    if (keep) this.margin = Math.min(this.margin, s.x, 1 - s.x, s.y, 1 - s.y)
     return s.x >= 0 && s.x <= 1 && s.y >= 0 && s.y <= 1
   }
 
@@ -257,11 +262,13 @@ export class SelfCheck extends BaseScriptComponent {
     const report = this.main.sceneReport()
     const far = report.filter((g) => g.id === "A" || g.id === "B" || g.id === "C")
 
-    // The three far faces, whole: both sides of the head, crown and chin.
+    // The three far faces, whole: both sides of the head, crown and chin, to the outer edge of the thickest outline (2 cm).
+    this.margin = 1
     const cutHeads = far.filter((g) => {
       const mid = g.head.add(new vec3(0, 1, 0))
-      return ![mid.add(r.uniformScale(HEAD_R)), mid.sub(r.uniformScale(HEAD_R)),
-        mid.add(u.uniformScale(HEAD_H)), mid.sub(u.uniformScale(HEAD_H))].every((p) => this.inView(p))
+      const w = HEAD_R + OUTLINE_HALF, h = HEAD_H + OUTLINE_HALF
+      return ![mid.add(r.uniformScale(w)), mid.sub(r.uniformScale(w)),
+        mid.add(u.uniformScale(h)), mid.sub(u.uniformScale(h))].map((p) => this.inView(p, true)).every((x) => x)
     }).map((g) => g.id)
     this.line(c, seat + ": far faces A B C whole in view; cut", "", cutHeads.join(" "))
 
@@ -270,8 +277,11 @@ export class SelfCheck extends BaseScriptComponent {
     const cutWords = worded.filter((g) => {
       const hh = LABEL_HALF_HIGH * g.label.distance(t.getWorldPosition())
       return ![g.label.add(r.uniformScale(g.labelHalfW)), g.label.sub(r.uniformScale(g.labelHalfW)),
-        g.label.add(u.uniformScale(hh)), g.label.sub(u.uniformScale(hh))].every((p) => this.inView(p))
+        g.label.add(u.uniformScale(hh)), g.label.sub(u.uniformScale(hh))].map((p) => this.inView(p, true)).every((x) => x)
     }).map((g) => g.id)
+    const s = this.camera!.worldSpaceToScreenSpace(t.getWorldPosition().add(t.back))
+    print(`[SelfCheck] NOTE C5 ${seat}: smallest margin of a far face or word to the view's edge: ${(this.margin * 100).toFixed(1)} % of the view` +
+      ` (aspect ${this.camera!.aspect.toFixed(3)}, centre ${s.x.toFixed(2)},${s.y.toFixed(2)})`)
     const expectWords = EXPECT[seat + " up"][2].split(" ").filter((w) => "ABC".indexOf(w.charAt(0)) >= 0).join(" ")
     this.line(c, seat + ": far faces' words on show", expectWords, worded.map((g) => `${g.id}:${g.text}`).join(" "))
     this.line(c, seat + ": far faces' words whole in view; cut", "", cutWords.join(" "))
