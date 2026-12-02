@@ -35,6 +35,7 @@ after you stop.
 | `Assets/Scripts/GoodSeatMain.ts` | Scene, outlines, reason words, console and blind |
 | `Assets/Scripts/SelfCheck.ts` | In-Lens self-check, 74 checks grouped by done criterion (off by default) |
 | `Assets/Tests/` | LEAF scenarios, one per done criterion |
+| `node-tests/` | Node tests of the geometry in `Sightline.ts` |
 
 ## How it was checked
 
@@ -42,7 +43,8 @@ All checks ran in the Lens Studio preview.
 
 - **LEAF:** 5 of 5 scenarios pass, each run twice. A deliberately wrong expectation made LEAF fail as it should.
 - **Self-check:** 74 of 74 checks pass.
-- **Geometry:** 8 of 8 Node tests of the geometry pass.
+- **Geometry:** 8 of 8 Node tests of the geometry pass. Run them with `node --test node-tests/Sightline.test.ts`
+  (Node 23.6 or later; tested on Node 24).
 
 Not yet done:
 

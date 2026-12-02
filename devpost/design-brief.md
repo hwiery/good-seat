@@ -84,8 +84,8 @@ Each one can be checked in Lens Studio's preview.
 - Not tried with hard-of-hearing people. Whether the outline styles and words are the right signal is unknown.
 - Feel unproven: real head jitter against the "Moving" speeds, the console following the head, reading text on the display,
   brightness in a real restaurant.
-- LEAF needs a plugin permission the entrant has not granted. Until then the done criteria are checked by an in-Lens
-  self-check (not LEAF), and the submission must say so.
+- LEAF needs a plugin permission only the entrant can grant. (Update, 2 Dec 2026: the entrant granted it ("trust on load"),
+  and all five LEAF scenarios now pass in the preview; see BUILD.md.)
 
 ## Build notes for CLAD
 - Build for SPECS so it runs and can be demonstrated in Lens Studio's preview. No SPECS device is available.
