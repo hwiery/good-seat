@@ -39,7 +39,7 @@ after you stop.
 
 ## How it was checked
 
-All checks ran in the Lens Studio preview.
+LEAF and the self-check ran in the Lens Studio preview.
 
 - **LEAF:** 5 of 5 scenarios pass, each run twice. A deliberately wrong expectation made LEAF fail as it should.
 - **Self-check:** 74 of 74 checks pass.
