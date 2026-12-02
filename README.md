@@ -5,7 +5,7 @@ table and look from chair to chair. Each stand-in guest's face gets an outline t
 where your eyes are now. If the window behind the far row hides faces, one pinch on "Lower blind" shows what lowering the
 blind would change.
 
-Entry for the Snap "Learn AR with SPECS" Devpost contest. Video: _(YouTube link)_
+Entry for the Snap "Learn AR with SPECS" Devpost contest. Video: https://youtu.be/cwH403V-FZk
 
 ## Reading the outlines
 
