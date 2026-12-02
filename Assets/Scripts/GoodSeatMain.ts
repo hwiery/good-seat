@@ -95,8 +95,8 @@ const REASON_TEXT: Record<Reason, string> = {
 }
 const FRONT = new vec3(0, 0, 1)
 const UP = new vec3(0, 1, 0)
-const HEAD_R = 8
-const HEAD_H = 10.6
+export const HEAD_R = 8
+export const HEAD_H = 10.6
 // Half widths and heights of shoulders and neck, bottom to top.
 const BODY: [number, number][] = [
   [19, -34], [18.8, -29.5], [18, -26], [16.4, -23.2], [14.2, -21.2], [11.2, -19.6], [8.2, -18], [5.8, -16.2],
@@ -527,6 +527,34 @@ export class GoodSeatMain extends BaseScriptComponent {
       tallyText: this.tallyText.text,
       button: this.buttonText.text,
     }
+  }
+
+  /** Blind as drawn, for SelfCheck.ts: progress 0..1 and the world height of the bottom slat's lower edge. */
+  blindReport(): {progress: number; bottomY: number} {
+    const last = this.slats[this.slats.length - 1]
+    return {progress: this.blindProgress, bottomY: last.getTransform().getWorldPosition().y}
+  }
+
+  /** Each guest's head, label (centre, text, half width in cm as drawn now) and shown level, for SelfCheck.ts. */
+  sceneReport(): {id: string; head: vec3; level: string; label: vec3; text: string; labelOn: boolean; labelHalfW: number}[] {
+    const eye = this.cam.getWorldPosition()
+    return this.guests.map((g) => {
+      const p = g.labelObj.getTransform().getWorldPosition()
+      return {
+        id: g.id, head: g.head, level: g.shown ? g.shown.level : "moving", label: p, text: g.label.text,
+        labelOn: g.labelObj.isEnabledInHierarchy,
+        labelHalfW: (g.label.text.length * LABEL_HALF_PER_CHAR + 0.3 / LABEL_SCALE_CM) * p.distance(eye),
+      }
+    })
+  }
+
+  /** Chevrons on show: side, guest, whether drawn in that guest's line style, and the chevron's world position. */
+  cueReport(): {side: number; guest: string; styled: boolean; pos: vec3}[] {
+    return this.cues.filter((c) => c.root.isEnabledInHierarchy && c.guest).map((c) => {
+      const level = c.guest!.shown ? c.guest!.shown.level : "moving"
+      return {side: c.side, guest: c.guest!.id, styled: c.visual.mesh === this.chevrons[level].mesh,
+        pos: c.root.getTransform().getWorldPosition()}
+    })
   }
 
   // ─── Blind ────────────────────────────────────────────────────────────────
