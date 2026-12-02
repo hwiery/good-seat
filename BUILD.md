@@ -1,9 +1,9 @@
 # Good Seat: build report
 
 **Status: builds the approved brief (`devpost/design-brief.md`) for SPECS. Compiles, runs in the Lens Studio 5.25.1 preview.
-All five done criteria pass the in-Lens self-check (74/74, 3 counted runs plus 1 in the visible panel). LEAF scenarios are
-written for all five but are not compiled and not run, because LEAF is not installed (the LEAF Plugin permission was not
-granted). Not run on a device; no SPECS device is available.**
+All five done criteria pass the in-Lens self-check (74/74, 3 counted runs plus 1 in the visible panel) and pass LEAF in the
+preview (one scenario per criterion, each run twice, 10 of 10 passed; LEAF was also shown to fail on a deliberately wrong
+expectation). Not run on a device; no SPECS device is available.**
 
 This build continues the preview prototype (branch `prototype`, merged into `main`). The earlier notes, PROTOTYPE.md, were
 renamed to this file. For this pass the running Lens was checked against every line of the brief, and what already matched
@@ -13,7 +13,7 @@ was kept. The changes in this pass:
   moving (C2), reason words in transit and after the stop (C4), and the real view from each chair (C5).
 - `Assets/Scripts/GoodSeatMain.ts`: three read-only report methods for the self-check (`blindReport`, `sceneReport`,
   `cueReport`), and `HEAD_R`/`HEAD_H` are exported. Behaviour is unchanged.
-- `../prep/leaf-held/Tests`: one held LEAF scenario per done criterion (unrun, see below).
+- `Assets/Tests`: one LEAF scenario per done criterion, run in the preview (see "LEAF: run in the preview").
 - `../prep/shots`: shots 1-5 and `6-self-check.txt` replaced.
 
 `Assets/Scripts/Sightline.ts` (the judging) was not edited.
@@ -63,24 +63,50 @@ No screenshot of the walking state was made in this pass. The pose helper's time
 the verdicts return within 0.3 s of a stop, which is faster than a capture. The moving state was seen in the stills of the
 v3 video (`../prep/shots/v3-frames`, made with the same behaviour code), and C4 is covered frame by frame by the self-check.
 
-## LEAF: written, not run
+## LEAF: run in the preview
 
-`../prep/leaf-held/Tests` has one scenario per criterion: `Criterion1CentreScenario` to `Criterion5ViewScenario`, the shared
-`SeatTestKit.ts` and `LeafIndex.ts`. The three older scenarios were removed. They move the real camera with DeviceTracking
-paused and press the button with `DefaultLeafInteractor.trigger`, the same approach as the self-check.
+The entrant granted the LEAF Plugin permission ("trust on load") on 2 Dec 2026. `Packages/Leaf.lspkg` (with its dependency
+`Packages/Bitmoji 3D.lsc`) and the plugin in `Plugins/` are in the project. `Assets/Tests` has one scenario per criterion
+(`Criterion1CentreScenario` to `Criterion5ViewScenario`), the shared `SeatTestKit.ts` and `LeafIndex.ts`. `LeafIndex.ts` is
+attached to a root scene object "LeafIndex"; the plugin added its own root object "LEAF Plugin Bridge" when its panel opened.
 
-They are **not compiled and not run**. LEAF is not installed in this project, and installing it raises the LEAF Plugin
-permission prompt, which has not been granted. The LEAF import paths are copied from the earlier held files and are
-unchecked. To use them: allow the plugin, install LEAF, copy `Tests` into `Assets`, attach `LeafIndex`, compile, fix
-whatever the real API differs in, and run.
+The scenarios compiled against the installed package with no changes to their logic: the import paths were right. What was
+changed in `Assets/Tests`: stale "not compiled, not run" header comments; in C5, a log line per chair and one added assertion
+from the brief (at most one chevron per side). No expectation was loosened. No Lens code was changed, so the self-check was
+not re-run.
+
+They run through the LEAF MCP tools (`run_leaf_scenario`, preview target, one at a time). The scenarios move the real
+camera with DeviceTracking paused and press the button with `DefaultLeafInteractor.trigger` on the "BlindButton"
+interactable (the Interactable fires as in a press; aiming is not tested). Each result below is the Lens-side
+`DefaultLeafScenarioManager` PASSED/FAILED line in the Lens Studio log, not only the tool's return value.
+
+Runs on 2 Dec 2026: round 1 18:16:20-18:17:03, round 2 after 18:18. **Every scenario: 2 of 2 PASSED.**
+
+| # | Scenario id | What it asserts | LEAF result |
+|---|---|---|---|
+| 1 | `c1-centre` | Centre chair, window open, after settling: tally 1/2/2, tally text "1 of 5 clear", words on show exactly "A:Backlit B:Backlit D:Angled E:Angled", per-guest verdicts A, B no/backlit, C clear, D, E harder/angled; button "Lower blind" | **Pass, 2 of 2** |
+| 2 | `c2-blind` | Press "Lower blind": 0.4 s in, the blind is part way (0 < progress < 1, bottom slat over 5 cm lower); when down progress 1, bottom at the sill (-30 cm), 3/2/0, words "D:Angled E:Angled", button "Raise blind". Press again: 0.4 s in it is rising; when up progress 0, 1/2/2 with A, B "Backlit", button "Lower blind" | **Pass, 2 of 2** |
+| 3 | `c3-end-seats` | Left end 2/2/1 ("A:Backlit B:Angled D:Angled"), right end 2/2/1 ("B:Angled C:Backlit E:Angled"); blind lowered from the right end: 2/3/0 at the right ("B:Angled C:Angled E:Angled") and the left ("A:Angled B:Angled D:Angled"); raised again from the centre, 1/2/2 | **Pass, 2 of 2** |
+| 4 | `c4-walk` | A 100 cm/s walk from the centre to the left chair, sampled about every frame after the first 0.3 s: tally "moving", text "Moving", no words, no verdicts in every sample (more than 10 samples); after a dead stop, verdicts back within 0.35 s; then the left chair's 2/2/1 and words | **Pass, 2 of 2**: 44 and 41 samples in transit, 0 wrong; back 0.29 s and 0.30 s after the stop |
+| 5 | `c5-view` | At the centre, left and right chairs (camera looking at the middle of the far row, 10 degrees down): each far head (A, B, C) out to a 1 cm outline edge and each shown word's plate project inside the view; every out-of-view guest who is not clear has a chevron on its side; at most one chevron per side; each chevron belongs to a guest who is not clear, is in that guest's line style and is in view | **Pass, 2 of 2**. Round 2 log: centre, D and E out of view with chevrons left (D) and right (E); left end, D out of view, chevron right; right end, E out of view, chevron left. So the chevron checks are not empty |
+
+**LEAF can fail.** With C1's expected tally deliberately set to "2/2/1", `c1-centre` returned `failed` and the log said
+`FAILED: c1-centre - AssertionError: Expected: "2/2/1" - Received: "1/2/2"`. The wrong expectation was removed, the code was
+recompiled, and `c1-centre` passed again (that is its round 2 run).
+
+C4's return time (0.29-0.30 s) is close to its 0.35 s limit, and the brief says "about 0.3 s". It passed in both LEAF runs
+and in every self-check run, but the margin is thin.
 
 ## Unrun or unchecked
 
-- LEAF (above). Device, hand tracking, real head jitter against the "Moving" speeds, brightness, comfort, text on the real
-  display, device frame rate.
-- Aiming at the button is not in the self-check; the screenshot press used the panel pointer through an undocumented call
+- LEAF on a device (not attempted; no SPECS device). LEAF in the preview checks logic only: the verdicts, words, button
+  label and geometry are read from the Lens's own report methods and the camera's projection, not from pixels.
+- Device, hand tracking, real head jitter against the "Moving" speeds, brightness, comfort, text on the real display, device
+  frame rate. Whether the outlines and words read well is judged only by eye in the screenshots above ("feel unproven").
+- Aiming at the button is not in the self-check or in LEAF (`trigger` fires the Interactable directly); the screenshot press used the panel pointer through an undocumented call
   (`sendGesture`, `../prep/pose-panel.ts`).
-- In C1-C4 the reader moves through the test seam, not the tracked camera; only C5 moves the camera.
+- In the self-check's C1-C4 the reader moves through the test seam, not the tracked camera; only C5 moves the camera. The
+  LEAF scenarios move the real camera for all five.
 
 ## Differences from the brief
 
@@ -122,7 +148,7 @@ whatever the real API differs in, and run.
 
 ## A human must decide
 
-1. Allow or deny the LEAF Plugin prompt. If allowed, install LEAF and run the held scenarios.
+1. Whether C4's 0.35 s limit is right for "about 0.3 s", given runs at 0.28-0.31 s.
 2. Whether a 2 % margin at the end chairs is enough, or the far row should sit closer together.
 3. Whether the stand-ins should exist in the scene at edit time, as the brief asks.
 4. Whether the console should follow seat and gaze, or stay fixed.

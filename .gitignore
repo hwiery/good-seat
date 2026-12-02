@@ -35,3 +35,6 @@ PluginsUserPreferences/
 spk_debug_key.pem
 .DS_Store
 .clad/
+
+# Added by Lens Studio (LEAF plugin)
+leaf_plugin_settings.json
